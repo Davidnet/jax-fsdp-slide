@@ -286,7 +286,12 @@ if hits:
     for h in hits:
         print("  ", h.strip())
 else:
-    print("  (none — fully local matmul)")</code></pre>
+    print("  (none — fully local matmul)")
+
+# Expected output:
+#   === Collectives in compiled HLO ===
+#     (none — fully local matmul)
+# FSDP+TP on this 2D mesh gives a zero-collective forward pass.</code></pre>
     </section>
 
     <!-- RIGHT: visualization -->

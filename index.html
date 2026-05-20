@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JAX 2D mesh — FSDP × TP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" rel="stylesheet">
+<style>
+  :root {
+    --bg:         #0d1218;
+    --bg-card:    #131a23;
+    --bg-elev:    #1a2230;
+    --border:     rgba(255, 255, 255, 0.07);
+    --border-hi:  rgba(255, 255, 255, 0.18);
+    --text:       #e7e2d4;
+    --text-mute:  #8a8578;
+    --text-dim:   #5a574f;
+    --accent:     #f5b860;
+    --accent-hi:  #ffd089;
+    --cool:       #7dd3c0;
+    --rule:       rgba(245, 184, 96, 0.18);
+    --font-sans:  'IBM Plex Sans', system-ui, sans-serif;
+    --font-mono:  'JetBrains Mono', ui-monospace, monospace;
+    --font-disp:  'Instrument Serif', Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-weight: 300;
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    min-height: 100vh;
+    padding: 36px 48px 48px;
+  }
+  .slide {
+    max-width: 1480px;
+    margin: 0 auto;
+  }
+  header.slide-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 28px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 6px;
+  }
+  h1 {
+    font-family: var(--font-disp);
+    font-style: italic;
+    font-weight: 400;
+    font-size: 44px;
+    line-height: 1.05;
+    margin: 0;
+    color: var(--text);
+    letter-spacing: -0.01em;
+  }
+  h1 em { font-style: normal; color: var(--accent); }
+  .head-meta {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-mute);
+    text-align: right;
+    line-height: 1.6;
+  }
+  .head-meta .k { color: var(--text-dim); }
+  .head-meta .v { color: var(--text); }
+
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: 32px;
+    align-items: start;
+  }
+  @media (max-width: 1100px) {
+    .grid { grid-template-columns: 1fr; }
+    body { padding: 24px; }
+    h1 { font-size: 32px; }
+  }
+
+  .panel {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.015);
+  }
+  .panel-title {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-mute);
+  }
+  .dots {
+    display: flex;
+    gap: 6px;
+  }
+  .dots span {
+    width: 9px; height: 9px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    opacity: 0.5;
+  }
+  .dots span:nth-child(1) { background: #e36a6a; }
+  .dots span:nth-child(2) { background: #e3b96a; }
+  .dots span:nth-child(3) { background: #6ae39a; }
+
+  /* Code panel */
+  pre {
+    margin: 0;
+    padding: 20px 22px 22px;
+    background: var(--bg-card) !important;
+    font-family: var(--font-mono) !important;
+    font-size: 13px;
+    line-height: 1.65;
+    overflow-x: auto;
+  }
+  pre code { font-family: var(--font-mono) !important; }
+
+  /* Override prism-tomorrow with our palette */
+  .token.comment, .token.prolog, .token.doctype, .token.cdata { color: #6b7280; font-style: italic; }
+  .token.punctuation { color: #9ca3af; }
+  .token.property, .token.tag, .token.boolean, .token.number, .token.constant, .token.symbol { color: #f5b860; }
+  .token.selector, .token.attr-name, .token.string, .token.char, .token.builtin { color: #b6d986; }
+  .token.operator, .token.entity, .token.url, .token.variable { color: #e7e2d4; }
+  .token.atrule, .token.attr-value, .token.keyword { color: #c89dff; }
+  .token.function, .token.class-name { color: #82b9ff; }
+  .token.regex, .token.important { color: #f07178; }
+  .token.decorator { color: #ffcb6b; }
+
+  /* Visualization panel */
+  .viz-body {
+    padding: 18px 18px 16px;
+  }
+  svg.viz {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .shard rect, .device rect {
+    fill: var(--bg-elev);
+    stroke: var(--border-hi);
+    stroke-width: 0.8;
+    transition: fill 0.18s ease, stroke 0.18s ease;
+  }
+  .shard, .device { cursor: pointer; }
+  .shard text, .device text {
+    fill: var(--text);
+    font-family: var(--font-mono);
+    transition: fill 0.18s ease;
+  }
+  .shard:hover rect, .shard.hot rect,
+  .device:hover rect, .device.hot rect {
+    fill: rgba(245, 184, 96, 0.18);
+    stroke: var(--accent);
+    stroke-width: 1.2;
+  }
+  .shard:hover text, .shard.hot text,
+  .device:hover text, .device.hot text {
+    fill: var(--accent-hi);
+  }
+  .svg-title { fill: var(--text); font-family: var(--font-sans); font-weight: 500; }
+  .svg-axis  { fill: var(--text-mute); font-family: var(--font-mono); }
+  .svg-idx   { fill: var(--text-dim); font-family: var(--font-mono); }
+  .svg-label { fill: var(--text); font-family: var(--font-sans); font-weight: 500; }
+  .svg-spec  { fill: var(--text-mute); font-family: var(--font-mono); }
+  .svg-cap   { fill: var(--text-dim); font-family: var(--font-mono); }
+
+  .info {
+    margin-top: 14px;
+    padding: 14px 16px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    min-height: 96px;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .info-title {
+    font-weight: 500;
+    font-size: 14px;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+  .info-meta {
+    font-size: 12px;
+    color: var(--text-mute);
+    margin-bottom: 8px;
+    font-family: var(--font-mono);
+  }
+  .info-meta .v { color: var(--accent); }
+  .info-body { color: var(--text); font-weight: 300; }
+  .hint { color: var(--text-mute); font-style: italic; }
+
+  footer.slide-foot {
+    margin-top: 28px;
+    padding-top: 16px;
+    border-top: 1px solid var(--rule);
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 0.04em;
+  }
+  footer .pages { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="slide">
+
+  <header class="slide-head">
+    <div>
+      <div class="eyebrow">JAX · distributed training · modernized</div>
+      <h1>FSDP <em>×</em> TP on a 2D mesh</h1>
+    </div>
+    <div class="head-meta">
+      <div><span class="k">mesh</span> &nbsp; <span class="v">(2, 2)</span></div>
+      <div><span class="k">axes</span> &nbsp;&nbsp; <span class="v">data · model</span></div>
+      <div><span class="k">devices</span> <span class="v">4 × CPU</span></div>
+    </div>
+  </header>
+
+  <div class="grid">
+
+    <!-- LEFT: code -->
+    <section class="panel">
+      <div class="panel-head">
+        <span class="panel-title">fsdp_tp_2d.py</span>
+        <div class="dots"><span></span><span></span><span></span></div>
+      </div>
+<pre><code class="language-python">"""Modernized FSDP/TP slide — using a 2D mesh so DP and TP have separate axes."""
+import jax
+jax.config.update("jax_num_cpu_devices", 4)
+
+import jax.numpy as jnp
+from jax.sharding import NamedSharding, PartitionSpec as P
+
+# 2x2 mesh: one axis for data parallel, one for tensor parallel
+mesh = jax.make_mesh((2, 2), ("data", "model"))
+print("Mesh:", mesh, "\n")
+
+batch  = jnp.arange(32 * 8, dtype=jnp.float32).reshape(32, 8)
+params = jnp.ones((8, 4), dtype=jnp.float32)
+
+batch  = jax.device_put(batch,  NamedSharding(mesh, P("data")))            # DP
+params = jax.device_put(params, NamedSharding(mesh, P(None, "model")))     # TP
+
+print("=== batch  ===  spec:", batch.sharding.spec)
+jax.debug.visualize_array_sharding(batch)
+print()
+print("=== params ===  spec:", params.sharding.spec)
+jax.debug.visualize_array_sharding(params)
+print()
+
+@jax.jit
+def forward(b, w):
+    return b @ w
+
+out = forward(batch, params)
+print("=== out    ===  spec:", out.sharding.spec, " (DP on rows, TP on cols)")
+jax.debug.visualize_array_sharding(out)
+print()
+
+print("Per-shard local shapes:")
+print("  batch :", [s.data.shape for s in batch.addressable_shards])
+print("  params:", [s.data.shape for s in params.addressable_shards])
+print("  out   :", [s.data.shape for s in out.addressable_shards])
+
+# What collectives did XLA insert?
+print("\n=== Collectives in compiled HLO ===")
+hlo = forward.lower(batch, params).compile().as_text()
+hits = [ln for ln in hlo.splitlines()
+        if any(k in ln for k in ("all-gather", "all-reduce", "all-to-all",
+                                  "collective-permute", "reduce-scatter"))]
+if hits:
+    for h in hits:
+        print("  ", h.strip())
+else:
+    print("  (none — fully local matmul)")</code></pre>
+    </section>
+
+    <!-- RIGHT: visualization -->
+    <section class="panel">
+      <div class="panel-head">
+        <span class="panel-title">sharding · interactive</span>
+        <span class="panel-title" style="color: var(--accent);">hover any shard or device</span>
+      </div>
+      <div class="viz-body">
+
+        <svg class="viz" viewBox="0 0 680 470" role="img" aria-labelledby="svgT svgD">
+          <title id="svgT">JAX 2D mesh sharding</title>
+          <desc id="svgD">A 2x2 device mesh of four CPUs with three sharded arrays — batch, params, and out — showing replication groups.</desc>
+
+          <text class="svg-title" x="340" y="22" text-anchor="middle" font-size="14">2×2 device mesh</text>
+          <text class="svg-axis" x="340" y="46" text-anchor="middle" font-size="12">model →</text>
+          <text class="svg-axis" x="232" y="106" text-anchor="end" font-size="12">data ↓</text>
+
+          <text class="svg-idx" x="290" y="62" text-anchor="middle" font-size="11">0</text>
+          <text class="svg-idx" x="386" y="62" text-anchor="middle" font-size="11">1</text>
+          <text class="svg-idx" x="246" y="102" text-anchor="middle" dominant-baseline="central" font-size="11">0</text>
+          <text class="svg-idx" x="246" y="154" text-anchor="middle" dominant-baseline="central" font-size="11">1</text>
+
+          <g class="device" data-device="0">
+            <rect x="258" y="78" width="64" height="44" rx="6"/>
+            <text x="290" y="102" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="500">CPU 0</text>
+          </g>
+          <g class="device" data-device="1">
+            <rect x="354" y="78" width="64" height="44" rx="6"/>
+            <text x="386" y="102" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="500">CPU 1</text>
+          </g>
+          <g class="device" data-device="2">
+            <rect x="258" y="130" width="64" height="44" rx="6"/>
+            <text x="290" y="154" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="500">CPU 2</text>
+          </g>
+          <g class="device" data-device="3">
+            <rect x="354" y="130" width="64" height="44" rx="6"/>
+            <text x="386" y="154" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="500">CPU 3</text>
+          </g>
+
+          <text class="svg-label" x="120" y="216" text-anchor="middle" font-size="14">batch</text>
+          <text class="svg-spec" x="120" y="234" text-anchor="middle" font-size="12">P('data',)</text>
+          <g class="shard" data-shard="batch-top">
+            <rect x="40" y="248" width="160" height="76" rx="4"/>
+            <text x="120" y="286" text-anchor="middle" dominant-baseline="central" font-size="13">CPU 0,1</text>
+          </g>
+          <g class="shard" data-shard="batch-bot">
+            <rect x="40" y="330" width="160" height="76" rx="4"/>
+            <text x="120" y="368" text-anchor="middle" dominant-baseline="central" font-size="13">CPU 2,3</text>
+          </g>
+
+          <text class="svg-label" x="340" y="216" text-anchor="middle" font-size="14">params</text>
+          <text class="svg-spec" x="340" y="234" text-anchor="middle" font-size="12">P(None, 'model')</text>
+          <g class="shard" data-shard="params-left">
+            <rect x="260" y="248" width="76" height="158" rx="4"/>
+            <text x="298" y="327" text-anchor="middle" dominant-baseline="central" font-size="13">CPU 0,2</text>
+          </g>
+          <g class="shard" data-shard="params-right">
+            <rect x="344" y="248" width="76" height="158" rx="4"/>
+            <text x="382" y="327" text-anchor="middle" dominant-baseline="central" font-size="13">CPU 1,3</text>
+          </g>
+
+          <text class="svg-label" x="560" y="216" text-anchor="middle" font-size="14">out</text>
+          <text class="svg-spec" x="560" y="234" text-anchor="middle" font-size="12">P('data', 'model')</text>
+          <g class="shard" data-shard="out-0">
+            <rect x="480" y="248" width="76" height="76" rx="4"/>
+            <text x="518" y="286" text-anchor="middle" dominant-baseline="central" font-size="13">CPU 0</text>
+          </g>
+          <g class="shard" data-shard="out-1">
+            <rect x="564" y="248" width="76" height="76" rx="4"/>
+            <text x="602" y="286" text-anchor="middle" dominant-baseline="central" font-size="13">CPU 1</text>
+          </g>
+          <g class="shard" data-shard="out-2">
+            <rect x="480" y="330" width="76" height="76" rx="4"/>
+            <text x="518" y="368" text-anchor="middle" dominant-baseline="central" font-size="13">CPU 2</text>
+          </g>
+          <g class="shard" data-shard="out-3">
+            <rect x="564" y="330" width="76" height="76" rx="4"/>
+            <text x="602" y="368" text-anchor="middle" dominant-baseline="central" font-size="13">CPU 3</text>
+          </g>
+
+          <text class="svg-cap" x="120" y="432" text-anchor="middle" font-size="11">(32, 8) → 2 row-chunks</text>
+          <text class="svg-cap" x="340" y="432" text-anchor="middle" font-size="11">(8, 4) → 2 col-chunks</text>
+          <text class="svg-cap" x="560" y="432" text-anchor="middle" font-size="11">(32, 4) → 2×2 tiles</text>
+        </svg>
+
+        <div class="info" id="info">
+          <span class="hint">Hover any shard or any device to see how the sharding spec maps to physical CPUs.</span>
+        </div>
+
+      </div>
+    </section>
+
+  </div>
+
+  <footer class="slide-foot">
+    <span>jax.make_mesh((2, 2), ("data", "model")) · NamedSharding · PartitionSpec</span>
+    <span class="pages">FSDP + TP · forward pass · zero collectives</span>
+  </footer>
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
+<script>
+  const shardInfo = {
+    'batch-top':    { title: 'batch shard — top half',     devs: [0,1], shape: '(16, 8)', expl: "Rows 0–15. Sharded along the data axis; the model axis is unmentioned in P('data',), so this slice is replicated across CPU 0 and CPU 1." },
+    'batch-bot':    { title: 'batch shard — bottom half',  devs: [2,3], shape: '(16, 8)', expl: "Rows 16–31. Same idea — replicated across CPU 2 and CPU 3 (the data=1 row of the mesh)." },
+    'params-left':  { title: 'params shard — left cols',   devs: [0,2], shape: '(8, 2)',  expl: "Columns 0–1. Sharded along the model axis; the data axis is None, so the slice is replicated down the model=0 column of the mesh." },
+    'params-right': { title: 'params shard — right cols',  devs: [1,3], shape: '(8, 2)',  expl: "Columns 2–3. Replicated across CPU 1 and CPU 3 (the model=1 column)." },
+    'out-0': { title: 'out tile (data=0, model=0)', devs: [0], shape: '(16, 2)', expl: "Both array axes are sharded — no replication. This tile lives only on CPU 0 and is computed locally from its slices of batch and params." },
+    'out-1': { title: 'out tile (data=0, model=1)', devs: [1], shape: '(16, 2)', expl: "Lives only on CPU 1. No collective needed — the contracting dim (8) isn't sharded on either input." },
+    'out-2': { title: 'out tile (data=1, model=0)', devs: [2], shape: '(16, 2)', expl: "Lives only on CPU 2. Local matmul, zero collectives." },
+    'out-3': { title: 'out tile (data=1, model=1)', devs: [3], shape: '(16, 2)', expl: "Lives only on CPU 3. The clean 2×2 tile pattern is the FSDP+TP sweet spot — every device does its own work." },
+  };
+  const deviceShards = {
+    0: ['batch-top', 'params-left',  'out-0'],
+    1: ['batch-top', 'params-right', 'out-1'],
+    2: ['batch-bot', 'params-left',  'out-2'],
+    3: ['batch-bot', 'params-right', 'out-3'],
+  };
+  const deviceCoord = { 0:'(data=0, model=0)', 1:'(data=0, model=1)', 2:'(data=1, model=0)', 3:'(data=1, model=1)' };
+  const info = document.getElementById('info');
+
+  function clearAll() {
+    document.querySelectorAll('.shard.hot, .device.hot').forEach(el => el.classList.remove('hot'));
+  }
+  function showShard(key) {
+    clearAll();
+    document.querySelector(`[data-shard="${key}"]`).classList.add('hot');
+    const d = shardInfo[key];
+    d.devs.forEach(i => document.querySelector(`[data-device="${i}"]`).classList.add('hot'));
+    info.innerHTML = `<div class="info-title">${d.title}</div>
+      <div class="info-meta">local shape <span class="v">${d.shape}</span> · held on <span class="v">${d.devs.map(x => 'CPU '+x).join(', ')}</span></div>
+      <div class="info-body">${d.expl}</div>`;
+  }
+  function showDevice(id) {
+    clearAll();
+    document.querySelector(`[data-device="${id}"]`).classList.add('hot');
+    deviceShards[id].forEach(s => document.querySelector(`[data-shard="${s}"]`).classList.add('hot'));
+    info.innerHTML = `<div class="info-title">CPU ${id} — mesh coord ${deviceCoord[id]}</div>
+      <div class="info-meta">holds one shard of each array (highlighted across all three panels)</div>
+      <div class="info-body">Locally sees <span style="color:var(--accent)">(16, 8)</span> for batch, <span style="color:var(--accent)">(8, 2)</span> for params, computes <span style="color:var(--accent)">(16, 2)</span> for its tile of out — fully local.</div>`;
+  }
+  function reset() {
+    clearAll();
+    info.innerHTML = `<span class="hint">Hover any shard or any device to see how the sharding spec maps to physical CPUs.</span>`;
+  }
+  document.querySelectorAll('.shard').forEach(el => {
+    el.addEventListener('mouseenter', () => showShard(el.dataset.shard));
+    el.addEventListener('click',      () => showShard(el.dataset.shard));
+  });
+  document.querySelectorAll('.device').forEach(el => {
+    el.addEventListener('mouseenter', () => showDevice(el.dataset.device));
+    el.addEventListener('click',      () => showDevice(el.dataset.device));
+  });
+  document.querySelector('svg.viz').addEventListener('mouseleave', reset);
+</script>
+</body>
+</html>

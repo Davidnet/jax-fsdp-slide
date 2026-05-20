@@ -263,7 +263,6 @@ from jax.sharding import NamedSharding, PartitionSpec as P
 
 # 2x2 mesh: one axis for data parallel, one for tensor parallel
 mesh = jax.make_mesh((2, 2), ("data", "model"))
-print("Mesh:", mesh, "\n")
 
 batch  = jnp.arange(32 * 8, dtype=jnp.float32).reshape(32, 8)
 params = jnp.ones((8, 4), dtype=jnp.float32)
@@ -271,29 +270,14 @@ params = jnp.ones((8, 4), dtype=jnp.float32)
 batch  = jax.device_put(batch,  NamedSharding(mesh, P("data")))            # DP
 params = jax.device_put(params, NamedSharding(mesh, P(None, "model")))     # TP
 
-print("=== batch  ===  spec:", batch.sharding.spec)
-jax.debug.visualize_array_sharding(batch)
-print()
-print("=== params ===  spec:", params.sharding.spec)
-jax.debug.visualize_array_sharding(params)
-print()
-
 @jax.jit
 def forward(b, w):
     return b @ w
 
 out = forward(batch, params)
-print("=== out    ===  spec:", out.sharding.spec, " (DP on rows, TP on cols)")
-jax.debug.visualize_array_sharding(out)
-print()
-
-print("Per-shard local shapes:")
-print("  batch :", [s.data.shape for s in batch.addressable_shards])
-print("  params:", [s.data.shape for s in params.addressable_shards])
-print("  out   :", [s.data.shape for s in out.addressable_shards])
 
 # What collectives did XLA insert?
-print("\n=== Collectives in compiled HLO ===")
+print("=== Collectives in compiled HLO ===")
 hlo = forward.lower(batch, params).compile().as_text()
 hits = [ln for ln in hlo.splitlines()
         if any(k in ln for k in ("all-gather", "all-reduce", "all-to-all",
